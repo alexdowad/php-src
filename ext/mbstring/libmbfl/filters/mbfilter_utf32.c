@@ -256,7 +256,7 @@ static size_t mb_utf32_to_wchar(unsigned char **in, size_t *in_len, uint32_t *bu
 		unsigned char c2 = *p++;
 		unsigned char c3 = *p++;
 		unsigned char c4 = *p++;
-		uint32_t w = (c1 << 24) | (c2 << 16) | (c3 << 8) | c4;
+		uint32_t w = ((unsigned int)c1 << 24) | (c2 << 16) | (c3 << 8) | c4;
 
 		if (w == 0xFFFE0000) {
 			/* Little-endian BOM */
