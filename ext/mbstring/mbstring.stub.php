@@ -116,6 +116,9 @@ function mb_substr(string $string, int $start, ?int $length = null, ?string $enc
 /** @refcount 1 */
 function mb_strcut(string $string, int $start, ?int $length = null, ?string $encoding = null): string {}
 
+/** @refcount 1 */
+function mb_strcut_OLD(string $string, int $start, ?int $length = null, ?string $encoding = null): string {}
+
 function mb_strwidth(string $string, ?string $encoding = null): int {}
 
 function mb_strimwidth(string $string, int $start, int $width, string $trim_marker = "", ?string $encoding = null): string {}

@@ -1,5 +1,5 @@
 /* This is a generated file, edit the .stub.php file instead.
- * Stub hash: 0fe7418224f3a0ab65a06bf215ebcb09ce632488 */
+ * Stub hash: 5ec40cd3937aed573b51ce563de66c3341227444 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_mb_language, 0, 0, MAY_BE_STRING|MAY_BE_BOOL)
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, language, IS_STRING, 1, "null")
@@ -88,6 +88,8 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_mb_substr, 0, 2, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
 #define arginfo_mb_strcut arginfo_mb_substr
+
+#define arginfo_mb_strcut_OLD arginfo_mb_substr
 
 #define arginfo_mb_strwidth arginfo_mb_strlen
 
@@ -343,6 +345,7 @@ ZEND_FUNCTION(mb_strrichr);
 ZEND_FUNCTION(mb_substr_count);
 ZEND_FUNCTION(mb_substr);
 ZEND_FUNCTION(mb_strcut);
+ZEND_FUNCTION(mb_strcut_OLD);
 ZEND_FUNCTION(mb_strwidth);
 ZEND_FUNCTION(mb_strimwidth);
 ZEND_FUNCTION(mb_convert_encoding);
@@ -441,6 +444,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(mb_substr_count, arginfo_mb_substr_count)
 	ZEND_FE(mb_substr, arginfo_mb_substr)
 	ZEND_FE(mb_strcut, arginfo_mb_strcut)
+	ZEND_FE(mb_strcut_OLD, arginfo_mb_strcut_OLD)
 	ZEND_FE(mb_strwidth, arginfo_mb_strwidth)
 	ZEND_FE(mb_strimwidth, arginfo_mb_strimwidth)
 	ZEND_FE(mb_convert_encoding, arginfo_mb_convert_encoding)

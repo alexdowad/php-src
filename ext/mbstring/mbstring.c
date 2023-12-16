@@ -2450,6 +2450,99 @@ PHP_FUNCTION(mb_strcut)
 	RETVAL_STRINGL((char *)ret->val, ret->len); /* the string is already strdup()'ed */
 	efree(ret->val);
 }
+
+PHP_FUNCTION(mb_strcut_OLD)
+{
+	zend_string *encoding = NULL;
+	char *string_val;
+	zend_long from, len;
+	bool len_is_null = 1;
+	mbfl_string string, result, *ret;
+
+	ZEND_PARSE_PARAMETERS_START(2, 4)
+		Z_PARAM_STRING(string_val, string.len)
+		Z_PARAM_LONG(from)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG_OR_NULL(len, len_is_null)
+		Z_PARAM_STR_OR_NULL(encoding)
+	ZEND_PARSE_PARAMETERS_END();
+
+	const mbfl_encoding *enc = php_mb_get_encoding(encoding, 4);
+	if (!enc) {
+		RETURN_THROWS();
+	}
+
+	string.val = (unsigned char*)string_val;
+	string.encoding = enc;
+
+	if (len_is_null) {
+		len = string.len;
+	}
+
+	/* if "from" position is negative, count start position from the end
+	 * of the string */
+	if (from < 0) {
+		from = string.len + from;
+		if (from < 0) {
+			from = 0;
+		}
+	}
+
+	/* if "length" position is negative, set it to the length
+	 * needed to stop that many chars from the end of the string */
+	if (len < 0) {
+		len = (string.len - from) + len;
+		if (len < 0) {
+			len = 0;
+		}
+	}
+
+	if (from > string.len || len == 0) {
+		RETURN_EMPTY_STRING();
+	}
+
+	if (enc->cut && enc != &mbfl_encoding_gb18030 && enc != &mbfl_encoding_cp936) {
+		RETURN_STR(enc->cut(string.val, from, len, string.val + string.len));
+	}
+
+	unsigned int char_len = string.encoding->flag & (MBFL_ENCTYPE_SBCS | MBFL_ENCTYPE_WCS2 | MBFL_ENCTYPE_WCS4);
+	if (char_len) {
+		/* Round `from` down to a multiple of `char_len`; works because `char_len` is a power of 2 */
+		from &= -char_len;
+		if (len > string.len - from) {
+			len = string.len - from;
+		}
+		RETURN_STR(zend_string_init_fast((const char*)(string.val + from), len & -char_len));
+	}
+
+	if (enc->mblen_table) {
+		const unsigned char *mbtab = enc->mblen_table;
+		const unsigned char *p, *q, *end;
+		int m = 0;
+		/* Search for start position */
+		for (p = (const unsigned char*)string.val, q = p + from; p < q; p += (m = mbtab[*p]));
+		if (p > q) {
+			p -= m;
+		}
+		const unsigned char *start = p;
+		/* Search for end position */
+		if (len >= string.len - (start - (const unsigned char*)string.val)) {
+			end = (const unsigned char*)(string.val + string.len);
+		} else {
+			for (q = p + len; p < q; p += (m = mbtab[*p]));
+			if (p > q) {
+				p -= m;
+			}
+			end = p;
+		}
+		RETURN_STR(zend_string_init_fast((const char*)start, end - start));
+	}
+
+	ret = mbfl_strcut(&string, &result, from, len);
+	ZEND_ASSERT(ret != NULL);
+	RETVAL_STRINGL((char *)ret->val, ret->len); /* the string is already strdup()'ed */
+	efree(ret->val);
+}
 /* }}} */
 
 /* Some East Asian characters, when printed at a terminal (or the like), require double

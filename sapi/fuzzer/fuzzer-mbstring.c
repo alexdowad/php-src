@@ -14,121 +14,123 @@
    +----------------------------------------------------------------------+
  */
 
-
 #include "zend.h"
 #include "fuzzer.h"
 #include "fuzzer-sapi.h"
 #include "ext/mbstring/mbstring.h"
+#include "ext/mbstring/libmbfl/filters/mbfilter_cjk.h"
+#include "ext/mbstring/libmbfl/filters/mbfilter_htmlent.h"
+#include "ext/mbstring/libmbfl/filters/mbfilter_ucs4.h"
+#include "ext/mbstring/libmbfl/filters/mbfilter_utf7.h"
+#include "ext/mbstring/libmbfl/filters/mbfilter_utf7imap.h"
+#include "ext/mbstring/libmbfl/filters/mbfilter_utf16.h"
+#include "ext/mbstring/libmbfl/mbfl/mbfilter_wchar.h"
 
-zend_string* convert_encoding(const uint8_t *Data, size_t Size, const mbfl_encoding *FromEncoding, const mbfl_encoding *ToEncoding, size_t BufSize, unsigned int *NumErrors)
+static bool mb_check_str_encoding(zend_string *str, const mbfl_encoding *encoding)
 {
-	uint32_t *wchar_buf = ecalloc(BufSize, sizeof(uint32_t));
-	unsigned int state = 0;
-
-	mb_convert_buf buf;
-	mb_convert_buf_init(&buf, Size, '?', MBFL_OUTPUTFILTER_ILLEGAL_MODE_CHAR);
-
-	while (Size) {
-		size_t out_len = FromEncoding->to_wchar((unsigned char**)&Data, &Size, wchar_buf, BufSize, &state);
-		ZEND_ASSERT(out_len <= BufSize);
-		ToEncoding->from_wchar(wchar_buf, out_len, &buf, !Size);
-	}
-
-	*NumErrors = buf.errors;
-	zend_string *result = mb_convert_buf_result(&buf, ToEncoding);
-	efree(wchar_buf);
-	return result;
+	return php_mb_check_encoding(ZSTR_VAL(str), ZSTR_LEN(str), encoding);
 }
 
-void assert_zend_string_eql(zend_string *str1, zend_string *str2)
+void dump_c_str(const char *str, size_t length)
 {
-	ZEND_ASSERT(ZSTR_LEN(str1) == ZSTR_LEN(str2));
-	for (int i = 0; i < ZSTR_LEN(str1); i++) {
-		ZEND_ASSERT(ZSTR_VAL(str1)[i] == ZSTR_VAL(str2)[i]);
+	for (unsigned int i = 0; i < length; i++) {
+		unsigned char c = str[i];
+		if (c == '\\')
+			printf("\\x5C");
+		else if (c == '"')
+			printf("\\x22");
+		else if (c >= 0x21 && c <= 0x7E)
+			printf("%c", c);
+		else
+			printf("\\x%.02x", c);
+	}
+	fflush(stdout);
+}
+
+void php_var_dump(zval *struc, int level);
+
+void call_cut_func(const char *func_name, const char *String, size_t StringLen, int CutStart, int CutLen, const mbfl_encoding *Encoding, zval *ret)
+{
+	zval args[4];
+	ZVAL_STRINGL(&args[0], String, StringLen);
+	ZVAL_LONG(&args[1], CutStart);
+	ZVAL_LONG(&args[2], CutLen);
+	ZVAL_STRING(&args[3], Encoding->name);
+
+	zval func;
+	ZVAL_STRING(&func, func_name);
+	ZVAL_UNDEF(ret);
+
+	printf("%s(\"", func_name);
+	dump_c_str(String, StringLen);
+	printf("\", %d, %d, \"%s\")\n", CutStart, CutLen, Encoding->name);
+
+	call_user_function(CG(function_table), NULL, &func, ret, 4, args);
+
+	php_var_dump(ret, 0);
+
+	zval_ptr_dtor(&func);
+	for (int i = 0; i < 4; i++) {
+		zval_ptr_dtor(&args[i]);
 	}
 }
+
+bool mb_check_str_encoding(zend_string *str, const mbfl_encoding *encoding);
 
 int LLVMFuzzerTestOneInput(const uint8_t *Data, size_t Size) {
-	const uint8_t *Comma1 = memchr(Data, ',', Size);
-	if (!Comma1) {
+	const mbfl_encoding *Encoding = &mbfl_encoding_gb18030;
+
+	if (Size < 4) {
 		return 0;
 	}
 
-	size_t ToEncodingNameLen = Comma1 - Data;
-	char *ToEncodingName = estrndup((char *) Data, ToEncodingNameLen);
-	Data = Comma1 + 1;
-	Size -= ToEncodingNameLen + 1;
-
-	const uint8_t *Comma2 = memchr(Data, ',', Size);
-	if (!Comma2) {
-		efree(ToEncodingName);
-		return 0;
-	}
-
-	size_t FromEncodingNameLen = Comma2 - Data;
-	char *FromEncodingName = estrndup((char *) Data, FromEncodingNameLen);
-	Data = Comma2 + 1;
-	Size -= FromEncodingNameLen + 1;
-
-	const mbfl_encoding *ToEncoding = mbfl_name2encoding(ToEncodingName);
-	const mbfl_encoding *FromEncoding = mbfl_name2encoding(FromEncodingName);
-
-	if (!ToEncoding || !FromEncoding || Size < 2 || fuzzer_request_startup() == FAILURE) {
-		efree(ToEncodingName);
-		efree(FromEncodingName);
-		return 0;
-	}
-
-	/* Rather than converting an entire (possibly very long) string at once, mbstring converts
-	 * strings 'chunk by chunk'; the decoder will run until it fills up its output buffer with
-	 * wchars, then the encoder will process those wchars, then the decoder runs again until it
-	 * again fills up its output buffer, and so on
-	 *
-	 * The most error-prone part of the decoder/encoder code is where we exit a decoder/encoder
-	 * function and save its state to allow later resumption
-	 * To stress-test that aspect of the decoders/encoders, try performing an encoding conversion
-	 * operation with different, random buffer sizes
-	 * If the code is correct, the result should always be the same either way */
-	size_t bufsize1 = *Data++;
-	size_t bufsize2 = *Data++;
-	bufsize1 = MAX(bufsize1, MBSTRING_MIN_WCHAR_BUFSIZE);
-	bufsize2 = MAX(bufsize2, MBSTRING_MIN_WCHAR_BUFSIZE);
+	int CutStart = (*((int8_t*)Data) * 256) + *((uint8_t*)(Data + 1));
+	Data += 2;
+	Size -= 2;
+	int CutLen = (*((int8_t*)Data) * 256) + *((uint8_t*)(Data + 1));
+	Data += 2;
 	Size -= 2;
 
-	unsigned int errors1 = 0, errors2 = 0;
+	const char* String = (const char*)Data;
+	size_t StringLen = Size;
 
-	zend_string *Result1 = convert_encoding(Data, Size, FromEncoding, ToEncoding, bufsize1, &errors1);
-	zend_string *Result2 = convert_encoding(Data, Size, FromEncoding, ToEncoding, bufsize2, &errors2);
+	zend_string *tempstr = zend_string_init(String, StringLen, 0);
+	if (!mb_check_str_encoding(tempstr, Encoding)) {
+		zend_string_release(tempstr);
+		return 0;
+	}
+	zend_string_release(tempstr);
 
-	assert_zend_string_eql(Result1, Result2);
-	ZEND_ASSERT(errors1 == errors2);
-
-	/* For some text encodings, we have specialized validation functions. These should always be
-	 * stricter than the conversion functions; if the conversion function receives invalid input
-	 * and emits an error marker (MBFL_BAD_INPUT), then the validation function should always
-	 * return false. However, if the conversion function does not emit any error marker, it may
-	 * still happen in some cases that the validation function returns false. */
-	if (FromEncoding->check != NULL) {
-		bool good = FromEncoding->check((unsigned char*)Data, Size);
-		if (errors1 > 0) {
-			/* If the conversion function emits an error marker, that may or may not mean the input
-			 * was invalid; it could also be that the input was valid, but it contains codepoints
-			 * which cannot be represented in the output encoding.
-			 * To confirm if that is the case, try converting to UTF-8, which can represent any
-			 * Unicode codepoint. */
-			unsigned int errors3 = 0;
-			zend_string *Temp = convert_encoding(Data, Size, FromEncoding, &mbfl_encoding_utf8, 128, &errors3);
-			if (errors3 > 0) {
-				ZEND_ASSERT(!good);
-			}
-			zend_string_release(Temp);
-		}
+	if (fuzzer_request_startup() == FAILURE) {
+		return 0;
 	}
 
-	zend_string_release(Result1);
-	zend_string_release(Result2);
-	efree(ToEncodingName);
-	efree(FromEncodingName);
+	zval result1;
+	call_cut_func("mb_strcut", String, StringLen, CutStart, CutLen, Encoding, &result1);
+	zval result2;
+	call_cut_func("mb_strcut_OLD", String, StringLen, CutStart, CutLen, Encoding, &result2);
+
+	ZEND_ASSERT(Z_TYPE_P(&result1) == IS_STRING);
+	ZEND_ASSERT(Z_TYPE_P(&result2) == IS_STRING);
+
+	zend_string *s1 = zval_get_string(&result1);
+	zend_string *s2 = zval_get_string(&result2);
+
+	/*
+	printf("mb_strcut: ");
+	dump_c_str(ZSTR_VAL(s1), ZSTR_LEN(s1));
+	printf("\n");
+	printf("mb_strcut_OLD: ");
+	dump_c_str(ZSTR_VAL(s2), ZSTR_LEN(s2));
+	printf("\n");
+	*/
+
+	ZEND_ASSERT(zend_string_equals(s1, s2));
+
+	zend_string_release(s1);
+	zend_string_release(s2);
+	zval_ptr_dtor(&result1);
+	zval_ptr_dtor(&result2);
 
 	fuzzer_request_shutdown();
 	return 0;
